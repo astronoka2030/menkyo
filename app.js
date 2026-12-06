@@ -49,8 +49,6 @@ function intro(){
   app.replaceChildren();
   heading('交易便、出発前の確認');
   el('p',app,'制限時間は50分。100点満点で90点以上が合格ライン。');
-  el('p',app,'文章は１問１点。イラストは１場面につき３つの○×、全部合って２点。');
-  el('p',app,'○×を選ぶと自動で次へ。イラスト問題は３つ答えると進みます。最後の問題に答えたら「採点する」を押してください。');
   const modes=el('div',app,undefined,'buttons');
   action(modes,'ランダム95問で始める',()=>start(randomDeck(),false),'primary');
   action(modes,'モーマンタイムの寄り道つき',()=>start(randomDeck(),false,true),'primary');
