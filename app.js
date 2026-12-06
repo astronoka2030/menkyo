@@ -18,7 +18,6 @@ function heading(text){
   title.tabIndex=-1;
   return title;
 }
-const fixedDeck=Array.from({length:95},(_,i)=>i);
 const textBank=questions.flatMap((q,i)=>q.scene?[]:[i]);
 const sceneBank=questions.flatMap((q,i)=>q.scene?[i]:[]);
 const textTopics=[...new Set(textBank.map(i=>questions[i].topic))];
@@ -53,13 +52,17 @@ function intro(){
   el('p',app,'文章は１問１点。イラストは１場面につき３つの○×、全部合って２点。');
   el('p',app,'○×を選ぶと自動で次へ。イラスト問題は３つ答えると進みます。最後の問題に答えたら「採点する」を押してください。');
   const modes=el('div',app,undefined,'buttons');
-  action(modes,'固定95問で始める',()=>start(fixedDeck,false),'primary');
   action(modes,'ランダム95問で始める',()=>start(randomDeck(),false),'primary');
-  el('p',app,'固定は前と同じ問題・順番。ランダムは文章108問とイラスト８問から選びます。','muted');
+  action(modes,'モーマンタイムの寄り道つき',()=>start(randomDeck(),false,true),'primary');
+  el('p',app,'寄り道つきでは20問ごとにゲームの○×クイズ。寄り道中は模試の時計が止まります。','muted');
 }
-function start(indices,isReview){
+let detours;
+function start(indices,isReview,gameMode=false){
   clearInterval(timer);
   deck=indices;
+  const breaks=[20,40,60,80];
+  detours=new Map(gameMode?shuffled(gameQuestions.map((_,i)=>i)).slice(0,breaks.length)
+    .map((question,index)=>[breaks[index],gameQuestions[question]]):[]);
   if(!isReview)reviewNumbers=new Map(deck.map((i,k)=>[i,k+1]));
   review=isReview;
   answers=questions.map(q=>q.items.map(()=>null));
@@ -77,7 +80,6 @@ function updateClock(){
 }
 function completed(i){return answers[i].every(a=>a!==null);}
 function move(index){
-  stopSpeech();
   current=index;
   render(true);
 }
@@ -154,59 +156,46 @@ function drawScene(q,parent){
     label(451,23,'歩道');
   }
 }
-const speechEngine=window.speechSynthesis;
-let speechRate=0.85;
-let currentSpeech=null;
-function stopSpeech(){
-  if(!currentSpeech)return;
-  currentSpeech=null;
-  speechEngine.cancel();
-}
-function addSpeechControls(question){
-  if(!speechEngine || typeof window.SpeechSynthesisUtterance!=='function'){
-    el('small',app,'このブラウザーでは読み上げを利用できません。');
+function advance(){
+  const next=current+1;
+  if(!detours.has(next)){
+    move(next);
     return;
   }
-  const controls=el('div',app,undefined,'speech');
-  const message=el('span',controls,undefined,'speech-status');
-  message.setAttribute('role','status');
-  const read=action(controls,'🔊 問題を読み上げ',()=>{
-    stopSpeech();
-    const text=question.scene
-      ? [question.scene,...question.items.map(([prompt],i)=>['ア。','イ。','ウ。'][i]+prompt)].join(' ')
-      : question.items[0][0];
-    const voice=new window.SpeechSynthesisUtterance(text);
-    voice.lang='ja-JP';
-    voice.rate=speechRate;
-    const japanese=speechEngine.getVoices().find(option=>/^ja(?:[-_]|$)/i.test(option.lang));
-    if(japanese)voice.voice=japanese;
-    currentSpeech=voice;
-    message.textContent='読み上げ中';
-    stop.disabled=false;
-    const done=error=>{
-      if(currentSpeech!==voice)return;
-      currentSpeech=null;
-      stop.disabled=true;
-      message.textContent=error?'読み上げできませんでした。端末の日本語音声設定を確認してください。':'';
-    };
-    voice.onend=()=>done(false);
-    voice.onerror=()=>done(true);
-    try{speechEngine.speak(voice);}catch{done(true);}
-  });
-  const stop=action(controls,'停止',()=>{
-    stopSpeech();
-    stop.disabled=true;
-    message.textContent='';
-    read.focus();
-  });
-  stop.disabled=true;
-  const rate=el('select',controls,undefined,'jump');
-  rate.setAttribute('aria-label','読み上げ速度');
-  for(const [value,label] of [[0.7,'かなりゆっくり'],[0.85,'ゆっくり'],[1,'ふつう']]){
-    el('option',rate,label).value=value;
+  const remaining=deadline-Date.now();
+  if(remaining<=0){
+    finish(true);
+    return;
   }
-  rate.value=speechRate;
-  rate.addEventListener('change',()=>{speechRate=Number(rate.value);});
+  const question=detours.get(next);
+  detours.delete(next);
+  deadline=null;
+  showDetour(question,()=>{
+    deadline=Date.now()+remaining;
+    move(next);
+  });
+}
+function showDetour([prompt,key,correct,incorrect],resume){
+  app.replaceChildren();
+  const panel=el('div',app,undefined,'detour');
+  const title=el('h2',panel,'🎮 モーマンタイムの寄り道');
+  title.tabIndex=-1;
+  el('p',panel,'タイマー一時停止 · 模試の点数には影響しません','muted');
+  el('p',panel,prompt);
+  const choices=el('div',panel,undefined,'choices');
+  const feedback=el('p',panel);
+  feedback.setAttribute('role','status');
+  const controls=el('div',panel,undefined,'buttons');
+  const labels=['× 誤り','○ 正しい'];
+  labels.forEach((label,value)=>action(choices,label,()=>{
+    for(const choice of choices.children)choice.disabled=true;
+    feedback.className=value===key?'verdict':'wrong joke';
+    feedback.textContent=(value===key?'⭕ '+correct:'❌ '+incorrect)+' 正解は'+(key?'○。':'×。');
+    controls.replaceChildren();
+    action(controls,'模試に戻る →',resume,'primary').focus();
+  }));
+  action(controls,'スキップして模試に戻る',resume);
+  title.focus();
 }
 function render(focus=false){
   app.replaceChildren();
@@ -222,7 +211,6 @@ function render(focus=false){
   truck.style.setProperty('--distance',(count/deck.length*88)+'%');
   const title=heading('第'+questionNumber(current)+'問 · '+(q.scene?'イラスト問題':q.topic));
   if(q.scene){el('p',app,q.scene);drawScene(q,app);}
-  addSpeechControls(q);
   const last=current===deck.length-1;
   const answeredHere=new Set();
   q.items.forEach(([prompt],j)=>{
@@ -239,7 +227,7 @@ function render(focus=false){
           if(!review)status.firstChild.textContent='回答済み '+deck.filter(completed).length+' / '+deck.length+' 問';
           truck.style.setProperty('--distance',(deck.filter(completed).length/deck.length*88)+'%');
         }else if(answeredHere.size===q.items.length){
-          move(current+1);
+          advance();
         }
       });
       b.setAttribute('aria-pressed',String(answers[i][j]===a));
@@ -258,7 +246,6 @@ function render(focus=false){
   if(focus&&title.isConnected)title.focus();
 }
 function finish(expired){
-  stopSpeech();
   clearInterval(timer);
   deadline=null;
   const missed=deck.filter(i=>questions[i].items.some((item,j)=>item[1]!==answers[i][j]));

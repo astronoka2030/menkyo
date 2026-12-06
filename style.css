@@ -179,18 +179,14 @@ to {
 
 }
 
-.speech {
-  margin:.8rem 0;
-  display:flex;
-  gap:.5rem;
-  flex-wrap:wrap;
-  align-items:center
+
+.detour {
+  padding:1rem;
+  border:1px solid #a88248;
+  border-radius:.7rem;
+  background:#292b20
 }
-.speech select {
-  min-height:44px
-}
-.speech-status {
-  font-size:.85rem;
-  color:#ffd893
+.detour h2 {
+  color:#ffdb91
 }
 
